@@ -1,0 +1,425 @@
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+local Config = {
+    Size = 220,
+    KnobSize = 76,
+    Opacity = 1,
+    Sensitivity = 1,
+    Deadzone = 0.08,
+    Position = "Bottom Left",
+    ColorIndex = 1,
+}
+
+local Colors = {
+    Color3.fromRGB(255, 35, 35),
+    Color3.fromRGB(40, 150, 255),
+    Color3.fromRGB(50, 220, 100),
+    Color3.fromRGB(180, 80, 255),
+    Color3.fromRGB(255, 170, 30),
+    Color3.fromRGB(255, 255, 255),
+}
+
+local Character
+local Humanoid
+local ActiveInput = nil
+local StickVector = Vector2.zero
+local IsDragging = false
+
+local function getCharacter()
+    Character = Player.Character or Player.CharacterAdded:Wait()
+    Humanoid = Character:WaitForChild("Humanoid")
+end
+
+getCharacter()
+
+Player.CharacterAdded:Connect(function()
+    task.wait(0.2)
+    getCharacter()
+end)
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "CustomJoystickGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 10
+ScreenGui.Parent = PlayerGui
+
+local function corner(object)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(1, 0)
+    c.Parent = object
+    return c
+end
+
+local function stroke(object, color, thickness, transparency)
+    local s = Instance.new("UIStroke")
+    s.Color = color
+    s.Thickness = thickness
+    s.Transparency = transparency or 0
+    s.Parent = object
+    return s
+end
+
+local function createCircle(parent, name, size, color, transparency)
+    local obj = Instance.new("Frame")
+    obj.Name = name
+    obj.Size = UDim2.fromOffset(size, size)
+    obj.AnchorPoint = Vector2.new(0.5, 0.5)
+    obj.BackgroundColor3 = color
+    obj.BackgroundTransparency = transparency or 0
+    obj.BorderSizePixel = 0
+    obj.Parent = parent
+    corner(obj)
+    return obj
+end
+
+local Base = Instance.new("Frame")
+Base.Name = "JoystickBase"
+Base.Size = UDim2.fromOffset(Config.Size, Config.Size)
+Base.AnchorPoint = Vector2.new(0.5, 0.5)
+Base.BackgroundColor3 = Color3.fromRGB(22, 22, 24)
+Base.BackgroundTransparency = 0.08
+Base.BorderSizePixel = 0
+Base.Active = true
+Base.Parent = ScreenGui
+corner(Base)
+stroke(Base, Color3.fromRGB(5, 5, 5), 5)
+
+local OuterRing = createCircle(Base, "OuterRing", 188, Color3.fromRGB(48, 48, 51), 0)
+stroke(OuterRing, Color3.fromRGB(8, 8, 8), 4)
+
+local MiddleRing = createCircle(Base, "MiddleRing", 142, Color3.fromRGB(30, 30, 33), 0)
+stroke(MiddleRing, Color3.fromRGB(8, 8, 8), 4)
+
+local InnerRing = createCircle(Base, "InnerRing", 94, Color3.fromRGB(65, 65, 68), 0)
+stroke(InnerRing, Color3.fromRGB(10, 10, 10), 4)
+
+local Center = createCircle(Base, "Center", 52, Color3.fromRGB(20, 20, 22), 0)
+stroke(Center, Color3.fromRGB(5, 5, 5), 3)
+
+local Knob = Instance.new("Frame")
+Knob.Name = "JoystickKnob"
+Knob.Size = UDim2.fromOffset(Config.KnobSize, Config.KnobSize)
+Knob.AnchorPoint = Vector2.new(0.5, 0.5)
+Knob.BackgroundColor3 = Colors[Config.ColorIndex]
+Knob.BorderSizePixel = 0
+Knob.ZIndex = 5
+Knob.Parent = Base
+corner(Knob)
+stroke(Knob, Color3.fromRGB(100, 0, 0), 4)
+
+local KnobGradient = Instance.new("UIGradient")
+KnobGradient.Rotation = 45
+KnobGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 125, 125)),
+    ColorSequenceKeypoint.new(0.45, Colors[Config.ColorIndex]),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 0, 0))
+})
+KnobGradient.Parent = Knob
+
+local Highlight = createCircle(Knob, "Highlight", 17, Color3.fromRGB(255, 255, 255), 0.35)
+Highlight.Position = UDim2.new(0.27, 0, 0.27, 0)
+Highlight.ZIndex = 6
+
+local function updateKnob()
+    local maxDistance = (Config.Size - Config.KnobSize) / 2.4
+    local offset = StickVector * maxDistance
+
+    Knob.Position = UDim2.new(0.5, offset.X, 0.5, offset.Y)
+end
+
+local function updatePosition()
+    local positions = {
+        ["Bottom Left"] = UDim2.new(0, 145, 1, -145),
+        ["Bottom Right"] = UDim2.new(1, -145, 1, -145),
+        ["Top Left"] = UDim2.new(0, 145, 0, 160),
+        ["Top Right"] = UDim2.new(1, -145, 0, 160),
+    }
+
+    Base.Position = positions[Config.Position]
+end
+
+Base.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+
+        ActiveInput = input
+        IsDragging = true
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if not IsDragging then return end
+
+    local isTouch = ActiveInput
+        and ActiveInput.UserInputType == Enum.UserInputType.Touch
+        and input == ActiveInput
+
+    local isMouse = ActiveInput
+        and ActiveInput.UserInputType == Enum.UserInputType.MouseButton1
+        and input.UserInputType == Enum.UserInputType.MouseMovement
+
+    if not isTouch and not isMouse then return end
+
+    local center = Base.AbsolutePosition + Base.AbsoluteSize / 2
+
+    local delta = Vector2.new(
+        input.Position.X - center.X,
+        input.Position.Y - center.Y
+    )
+
+    local maxDistance = (Config.Size - Config.KnobSize) / 2.4
+
+    if delta.Magnitude > maxDistance then
+        delta = delta.Unit * maxDistance
+    end
+
+    StickVector = delta / maxDistance
+    updateKnob()
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if ActiveInput == input
+        or (
+            ActiveInput
+            and ActiveInput.UserInputType == Enum.UserInputType.MouseButton1
+            and input.UserInputType == Enum.UserInputType.MouseButton1
+        ) then
+
+        ActiveInput = nil
+        IsDragging = false
+        StickVector = Vector2.zero
+        updateKnob()
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    if not Humanoid or Humanoid.Health <= 0 then return end
+
+    if StickVector.Magnitude < Config.Deadzone then
+        Humanoid:Move(Vector3.zero, true)
+        return
+    end
+
+    local movement = Vector3.new(StickVector.X, 0, StickVector.Y)
+
+    Humanoid:Move(movement * Config.Sensitivity, true)
+end)
+
+local Menu = Instance.new("Frame")
+Menu.Name = "CustomizationMenu"
+Menu.Size = UDim2.fromOffset(280, 450)
+Menu.Position = UDim2.new(0.5, -140, 0.5, -225)
+Menu.BackgroundColor3 = Color3.fromRGB(25, 25, 29)
+Menu.BackgroundTransparency = 0.04
+Menu.BorderSizePixel = 0
+Menu.Visible = false
+Menu.Parent = ScreenGui
+
+Instance.new("UICorner", Menu).CornerRadius = UDim.new(0, 14)
+stroke(Menu, Color3.fromRGB(75, 75, 80), 2)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -20, 0, 42)
+Title.Position = UDim2.fromOffset(10, 5)
+Title.BackgroundTransparency = 1
+Title.Text = "JOYSTICK CUSTOMIZER"
+Title.TextColor3 = Color3.new(1, 1, 1)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 17
+Title.Parent = Menu
+
+local Container = Instance.new("Frame")
+Container.Position = UDim2.fromOffset(10, 52)
+Container.Size = UDim2.new(1, -20, 1, -62)
+Container.BackgroundTransparency = 1
+Container.Parent = Menu
+
+local Layout = Instance.new("UIListLayout")
+Layout.Padding = UDim.new(0, 8)
+Layout.SortOrder = Enum.SortOrder.LayoutOrder
+Layout.Parent = Container
+
+local function createButton(text, callback)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1, 0, 0, 38)
+    button.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
+    button.BorderSizePixel = 0
+    button.Text = text
+    button.TextColor3 = Color3.new(1, 1, 1)
+    button.Font = Enum.Font.GothamMedium
+    button.TextSize = 13
+    button.AutoButtonColor = true
+    button.Parent = Container
+
+    Instance.new("UICorner", button).CornerRadius = UDim.new(0, 7)
+    button.Activated:Connect(callback)
+
+    return button
+end
+
+local function refreshButtons()
+    for _, object in ipairs(Container:GetChildren()) do
+        if object:IsA("TextButton") and object:GetAttribute("Setting") then
+            local setting = object:GetAttribute("Setting")
+
+            if setting == "Size" then
+                object.Text = "SIZE: " .. Config.Size .. " (+20)"
+            elseif setting == "Opacity" then
+                object.Text = "OPACITY: " .. math.floor(Config.Opacity * 100) .. "%"
+            elseif setting == "Sensitivity" then
+                object.Text = "SENSITIVITY: " .. math.floor(Config.Sensitivity * 100) .. "%"
+            elseif setting == "Position" then
+                object.Text = "POSITION: " .. Config.Position
+            end
+        end
+    end
+end
+
+local sizeButton = createButton("", function()
+    Config.Size += 20
+
+    if Config.Size > 300 then
+        Config.Size = 140
+    end
+
+    Base.Size = UDim2.fromOffset(Config.Size, Config.Size)
+    updateKnob()
+    refreshButtons()
+end)
+sizeButton:SetAttribute("Setting", "Size")
+
+createButton("DECREASE SIZE", function()
+    Config.Size = math.max(140, Config.Size - 20)
+    Base.Size = UDim2.fromOffset(Config.Size, Config.Size)
+    updateKnob()
+    refreshButtons()
+end)
+
+local opacityButton = createButton("", function()
+    Config.Opacity -= 0.2
+
+    if Config.Opacity < 0.2 then
+        Config.Opacity = 1
+    end
+
+    Base.BackgroundTransparency = 1 - Config.Opacity
+    OuterRing.BackgroundTransparency = 1 - Config.Opacity
+    MiddleRing.BackgroundTransparency = 1 - Config.Opacity
+    InnerRing.BackgroundTransparency = 1 - Config.Opacity
+    Center.BackgroundTransparency = 1 - Config.Opacity
+
+    refreshButtons()
+end)
+opacityButton:SetAttribute("Setting", "Opacity")
+
+createButton("CHANGE KNOB COLOR", function()
+    Config.ColorIndex += 1
+
+    if Config.ColorIndex > #Colors then
+        Config.ColorIndex = 1
+    end
+
+    Knob.BackgroundColor3 = Colors[Config.ColorIndex]
+
+    KnobGradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 140, 140)),
+        ColorSequenceKeypoint.new(0.45, Colors[Config.ColorIndex]),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(80, 30, 30))
+    })
+end)
+
+local sensitivityButton = createButton("", function()
+    Config.Sensitivity += 0.1
+
+    if Config.Sensitivity > 1 then
+        Config.Sensitivity = 0.3
+    end
+
+    refreshButtons()
+end)
+sensitivityButton:SetAttribute("Setting", "Sensitivity")
+
+local positionButton = createButton("", function()
+    local positions = {
+        "Bottom Left",
+        "Bottom Right",
+        "Top Left",
+        "Top Right"
+    }
+
+    local index = table.find(positions, Config.Position) or 1
+    index += 1
+
+    if index > #positions then
+        index = 1
+    end
+
+    Config.Position = positions[index]
+    updatePosition()
+    refreshButtons()
+end)
+positionButton:SetAttribute("Setting", "Position")
+
+createButton("RESET ALL SETTINGS", function()
+    Config.Size = 220
+    Config.Opacity = 1
+    Config.Sensitivity = 1
+    Config.Deadzone = 0.08
+    Config.Position = "Bottom Left"
+    Config.ColorIndex = 1
+
+    Base.Size = UDim2.fromOffset(Config.Size, Config.Size)
+    Base.BackgroundTransparency = 0.08
+    OuterRing.BackgroundTransparency = 0
+    MiddleRing.BackgroundTransparency = 0
+    InnerRing.BackgroundTransparency = 0
+    Center.BackgroundTransparency = 0
+
+    Knob.BackgroundColor3 = Colors[1]
+
+    KnobGradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 125, 125)),
+        ColorSequenceKeypoint.new(0.45, Colors[1]),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 0, 0))
+    })
+
+    StickVector = Vector2.zero
+    updatePosition()
+    updateKnob()
+    refreshButtons()
+end)
+
+createButton("CLOSE MENU", function()
+    Menu.Visible = false
+end)
+
+local Toggle = Instance.new("TextButton")
+Toggle.Name = "MenuToggle"
+Toggle.Size = UDim2.fromOffset(105, 38)
+Toggle.Position = UDim2.new(1, -115, 0, 20)
+Toggle.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
+Toggle.Text = "⚙ JOYSTICK"
+Toggle.TextColor3 = Color3.new(1, 1, 1)
+Toggle.Font = Enum.Font.GothamBold
+Toggle.TextSize = 13
+Toggle.BorderSizePixel = 0
+Toggle.Parent = ScreenGui
+
+Instance.new("UICorner", Toggle).CornerRadius = UDim.new(0, 8)
+
+Toggle.Activated:Connect(function()
+    Menu.Visible = not Menu.Visible
+end)
+
+updatePosition()
+updateKnob()
+refreshButtons()
+
+print("[CustomJoystick] Loaded successfully!")
